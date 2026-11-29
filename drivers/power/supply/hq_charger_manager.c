@@ -47,6 +47,9 @@ int get_is_stop_charge(void)
 }
 EXPORT_SYMBOL(get_is_stop_charge);
 
+int bypass_charging_enabled = 1;
+EXPORT_SYMBOL(bypass_charging_enabled);
+
 extern int bq25890_charging_term_en(int val);
 static int switch_count;
 
@@ -472,7 +475,9 @@ static int batt_psy_get_prop(struct power_supply *psy,
 			schedule_delayed_work(&chg->batt_chg_work, msecs_to_jiffies(100));
 		}
 		rc = get_usb_charger_type(chg, &chg_type);
-		if (chg_type != 0 && (chg->battery_temp >= 480 || chg->is_stop_charge)) {
+		if (chg_type != 0 && !bypass_charging_enabled) {
+			pval->intval = POWER_SUPPLY_STATUS_NOT_CHARGING;
+		} else if (chg_type != 0 && (chg->battery_temp >= 480 || chg->is_stop_charge)) {
 			if ( pval->intval == POWER_SUPPLY_STATUS_FULL )
 				pval->intval = POWER_SUPPLY_STATUS_CHARGING;
 		}
@@ -536,6 +541,10 @@ static int batt_psy_get_prop(struct power_supply *psy,
 		break;
 	case POWER_SUPPLY_PROP_TIME_TO_FULL_NOW:
 		rc = batt_get_time_to_full(chg, &pval->intval);
+		break;
+	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
+	case POWER_SUPPLY_PROP_CHARGE_TYPE:
+		rc = -ENODATA;
 		break;
 	default:
 		pr_err("batt power supply prop %d not supported\n", psp);
@@ -613,9 +622,6 @@ static int sw_battery_recharge(struct batt_chg *chg)
 	return 0;
 }
 #endif
-int bypass_charging_enabled = 1;
-EXPORT_SYMBOL(bypass_charging_enabled);
-
 static ssize_t battery_charging_enabled_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
 	return sprintf(buf, "%d\n", bypass_charging_enabled);
@@ -625,7 +631,13 @@ static ssize_t battery_charging_enabled_store(struct device *dev, struct device_
 {
 	int val;
 	if (kstrtoint(buf, 10, &val) == 0) {
-		bypass_charging_enabled = val;
+		bypass_charging_enabled = val ? 1 : 0;
+		if (g_batt_chg) {
+			cancel_delayed_work(&g_batt_chg->batt_chg_work);
+			schedule_delayed_work(&g_batt_chg->batt_chg_work, 0);
+			if (g_batt_chg->batt_psy)
+				power_supply_changed(g_batt_chg->batt_psy);
+		}
 	}
 	return count;
 }

@@ -38,7 +38,7 @@ static short slmk_psi_some __read_mostly = 40;
 module_param(slmk_psi_some, short, 0644);
 #endif
 
-static short slmk_zram_ratio __read_mostly = 50;
+static short slmk_zram_ratio __read_mostly = 95;
 module_param(slmk_zram_ratio, short, 0644);
 
 static short slmk_protect_libs __read_mostly = 1;

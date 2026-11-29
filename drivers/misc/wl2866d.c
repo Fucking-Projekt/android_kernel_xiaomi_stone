@@ -13,6 +13,7 @@
 #include <linux/pm.h>
 #include <linux/regulator/consumer.h>
 #include <linux/mutex.h>
+#include <linux/quiet_logs.h>
 
 
 #define WL2866D_ID  0x64
