@@ -1687,17 +1687,22 @@ static void fts_resume_work(struct work_struct *work)
 
 #ifdef CONFIG_TOUCHSCREEN_XIAOMI_TOUCHFEATURE
 	pdata = dev_get_drvdata(get_xiaomi_touch_dev());
-	if (pdata->bump_sample_rate) {
-		pr_info("%s: bump_sample_rate is true, re-enabling it\n",
-			__func__);
-		pdata->set_update = true;
-		xiaomi_touch_interfaces.setModeValue(0, 1);
-		xiaomi_touch_interfaces.setModeValue(1, 1);
-		xiaomi_touch_interfaces.setModeValue(3, 34);
-		xiaomi_touch_interfaces.setModeValue(2, 99);
-		xiaomi_touch_interfaces.setModeValue(7, 0);
-	} else {
-		pr_info("%s: bump_sample_rate is false\n", __func__);
+	if (pdata && (pdata->bump_sample_rate ||
+			xiaomi_touch_interfaces.touch_mode[Touch_Game_Mode][SET_CUR_VALUE] == 1)) {
+		int sens = xiaomi_touch_interfaces.touch_mode[Touch_UP_THRESHOLD][SET_CUR_VALUE];
+		int tol = xiaomi_touch_interfaces.touch_mode[Touch_Tolerance][SET_CUR_VALUE];
+		int edge = xiaomi_touch_interfaces.touch_mode[Touch_Edge_Filter][SET_CUR_VALUE];
+
+		pr_info("%s: restoring touch modes (htsr=%d, sens=%d, tol=%d, edge=%d)\n",
+			__func__, pdata->bump_sample_rate, sens, tol, edge);
+		pdata->set_update = pdata->bump_sample_rate;
+		xiaomi_touch_interfaces.setModeValue(Touch_Game_Mode, 1);
+		if (pdata->bump_sample_rate) {
+			xiaomi_touch_interfaces.setModeValue(Touch_Active_MODE, 1);
+		}
+		xiaomi_touch_interfaces.setModeValue(Touch_UP_THRESHOLD, sens);
+		xiaomi_touch_interfaces.setModeValue(Touch_Tolerance, tol);
+		xiaomi_touch_interfaces.setModeValue(Touch_Edge_Filter, edge);
 	}
 #endif
 
@@ -2610,9 +2615,10 @@ static int fts_set_cur_value(int mode, int value)
 			}
 		} else if (mode == 7) {
 			/*sunstone-T code for HQ-260430 by zenghui at 2022/11/06  start */
-			xiaomi_touch_interfaces.touch_mode[mode][SET_CUR_VALUE]++;
-			fts_write_reg(0X8D, xiaomi_touch_interfaces.touch_mode[mode][SET_CUR_VALUE]);
-			FTS_INFO("write 0X8D xiaomi_touch_interfaces.touch_mode[%d][SET_CUR_VALUE] == %d", mode, xiaomi_touch_interfaces.touch_mode[mode][SET_CUR_VALUE]);
+			int reg_val = xiaomi_touch_interfaces.touch_mode[mode][SET_CUR_VALUE] + 1;
+			fts_write_reg(0X8D, reg_val);
+			FTS_INFO("write 0X8D xiaomi_touch_interfaces.touch_mode[%d][SET_CUR_VALUE] == %d (reg=%d)",
+				mode, xiaomi_touch_interfaces.touch_mode[mode][SET_CUR_VALUE], reg_val);
 			/*sunstone-T code for HQ-260430 by zenghui at 2022/11/06  end */
 		} else if (mode == 11) {
 			xiaomi_touch_interfaces.touch_mode[mode][SET_CUR_VALUE] = value;

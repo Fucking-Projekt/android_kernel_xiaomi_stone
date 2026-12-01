@@ -490,11 +490,15 @@ struct device_attribute *attr, const char *buf, size_t count)
 		pdata->bump_sample_rate = true;
 		pdata->set_update = true;
 		if (touch_data && touch_data->setModeValue) {
-			touch_data->setModeValue(0, 1);
-			touch_data->setModeValue(1, 1);
-			touch_data->setModeValue(3, 34);
-			touch_data->setModeValue(2, 99);
-			touch_data->setModeValue(7, 0);
+			int sens = touch_data->touch_mode[Touch_UP_THRESHOLD][SET_CUR_VALUE];
+			int tol = touch_data->touch_mode[Touch_Tolerance][SET_CUR_VALUE];
+			int edge = touch_data->touch_mode[Touch_Edge_Filter][SET_CUR_VALUE];
+
+			touch_data->setModeValue(Touch_Game_Mode, 1);
+			touch_data->setModeValue(Touch_Active_MODE, 1);
+			touch_data->setModeValue(Touch_UP_THRESHOLD, sens);
+			touch_data->setModeValue(Touch_Tolerance, tol);
+			touch_data->setModeValue(Touch_Edge_Filter, edge);
 		}
 	} else {
 		pdata->bump_sample_rate = false;
@@ -507,11 +511,83 @@ struct device_attribute *attr, const char *buf, size_t count)
 	return count;
 }
 
+static ssize_t touch_mode_show(struct device *dev,
+struct device_attribute *attr, char *buf)
+{
+	struct xiaomi_touch_pdata *pdata = dev_get_drvdata(dev);
+	struct xiaomi_touch_interface *touch_data;
+	int game = -1, sens = -1, tol = -1, edge = -1;
+
+	if (!pdata || !pdata->touch_data || !pdata->device)
+		return -ENODEV;
+
+	touch_data = pdata->touch_data;
+	mutex_lock(&pdata->device->mutex);
+	if (touch_data->getModeCurValue) {
+		game = touch_data->getModeCurValue(Touch_Game_Mode);
+		sens = touch_data->getModeCurValue(Touch_UP_THRESHOLD);
+		tol = touch_data->getModeCurValue(Touch_Tolerance);
+		edge = touch_data->getModeCurValue(Touch_Edge_Filter);
+	} else if (touch_data->getModeValue) {
+		game = touch_data->getModeValue(Touch_Game_Mode, GET_CUR_VALUE);
+		sens = touch_data->getModeValue(Touch_UP_THRESHOLD, GET_CUR_VALUE);
+		tol = touch_data->getModeValue(Touch_Tolerance, GET_CUR_VALUE);
+		edge = touch_data->getModeValue(Touch_Edge_Filter, GET_CUR_VALUE);
+	}
+	mutex_unlock(&pdata->device->mutex);
+
+	return snprintf(buf, PAGE_SIZE, "%d:%d %d:%d %d:%d %d:%d\n",
+			Touch_Game_Mode, game,
+			Touch_UP_THRESHOLD, sens,
+			Touch_Tolerance, tol,
+			Touch_Edge_Filter, edge);
+}
+
+static ssize_t touch_mode_store(struct device *dev,
+struct device_attribute *attr, const char *buf, size_t count)
+{
+	struct xiaomi_touch_pdata *pdata = dev_get_drvdata(dev);
+	struct xiaomi_touch_interface *touch_data;
+	int mode, value;
+	int ret = 0;
+
+	if (!pdata || !pdata->touch_data || !pdata->device)
+		return -ENODEV;
+
+	touch_data = pdata->touch_data;
+
+	if (sscanf(buf, "reset %d", &mode) == 1) {
+		if (mode < 0 || mode >= Touch_Mode_NUM)
+			return -EINVAL;
+		mutex_lock(&pdata->device->mutex);
+		if (touch_data->resetMode)
+			ret = touch_data->resetMode(mode);
+		mutex_unlock(&pdata->device->mutex);
+		return ret < 0 ? ret : count;
+	}
+
+	if (sscanf(buf, "%d %d", &mode, &value) != 2)
+		return -EINVAL;
+
+	if (mode < 0 || mode >= Touch_Mode_NUM)
+		return -EINVAL;
+
+	mutex_lock(&pdata->device->mutex);
+	if (touch_data->setModeValue)
+		ret = touch_data->setModeValue(mode, value);
+	mutex_unlock(&pdata->device->mutex);
+
+	return ret < 0 ? ret : count;
+}
+
 static DEVICE_ATTR(set_update, (S_IRUGO | S_IWUSR | S_IWGRP),
 		   set_update_show, set_update_store);
 
 static DEVICE_ATTR(bump_sample_rate, (S_IRUGO | S_IWUSR | S_IWGRP),
 		   bump_sample_rate_show, bump_sample_rate_store);
+
+static DEVICE_ATTR(touch_mode, (S_IRUGO | S_IWUSR | S_IWGRP),
+		   touch_mode_show, touch_mode_store);
 
 static DEVICE_ATTR(palm_sensor, (S_IRUGO | S_IWUSR | S_IWGRP),
 		   palm_sensor_show, palm_sensor_store);
@@ -545,6 +621,7 @@ static struct attribute *touch_attr_group[] = {
 	&dev_attr_p_sensor.attr,
 	&dev_attr_set_update.attr,
 	&dev_attr_bump_sample_rate.attr,
+	&dev_attr_touch_mode.attr,
 	&dev_attr_panel_vendor.attr,
 	&dev_attr_panel_color.attr,
 	&dev_attr_panel_display.attr,
